@@ -279,6 +279,7 @@ void battery_port_trim_rails(void) { }
 void battery_port_pin_rail(const char *name) { (void)name; }
 int battery_port_charge_ma(void) { return 0; }
 bool battery_port_set_charge_ma(int ma) { (void)ma; return false; }
+bool battery_port_set_charger(bool on) { (void)on; return false; }
 bool battery_port_set_cell(int mah) { (void)mah; return false; }
 void battery_port_charge_report(void) { ESP_LOGI(TAG, "charge current: factory hardware setting (not software adjustable)"); }
 void battery_port_dump(void) {

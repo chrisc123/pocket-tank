@@ -2,6 +2,7 @@
  * Wall clock: esp time (set from the PCF85063 RTC at boot in Track 4; until
  * then it is 0 on a cold boot, which simply disables the ravenous rule). */
 #include "progression.h"
+#include "rtc_judge.h"   /* (0.4.4) rtcj_unix_sane: the year cap */
 #include "collection.h"
 #include "gift.h"
 #include "nvs_flash.h"
@@ -45,9 +46,15 @@ bool persist_port_load(void *buf, size_t max, size_t *got) {
 }
 bool persist_port_save(const void *buf, size_t len) {
     if (s_save_blocked) return false;
+#ifdef TANK_TAB5_HW
+    const uint32_t t0 = esp_log_timestamp();      /* (0.4.5) the bench reads what a save costs: on battery it comes every 120 s */
+#endif
     nvs_handle_t h; if (nvs_open(SAVE_NVS_NS, NVS_READWRITE, &h) != ESP_OK) return false;
     esp_err_t e = nvs_set_blob(h, SAVE_NVS_KEY, buf, len); if (e == ESP_OK) e = nvs_commit(h);
     nvs_close(h); if (e != ESP_OK) ESP_LOGW(TAG, "save failed: %s", esp_err_to_name(e));
+#ifdef TANK_TAB5_HW
+    else ESP_LOGI(TAG, "saved %u B in %d ms", (unsigned)len, (int)(esp_log_timestamp() - t0));
+#endif
     return e == ESP_OK;
 }
 /* the keeper's reset: the tank goes - "save" and the director's parked "bk"
@@ -92,8 +99,11 @@ bool persist_port_blob_forget(const char *key) {
     nvs_close(h); if (e != ESP_OK) ESP_LOGW(TAG, "%s forget failed: %s", key, esp_err_to_name(e));
     return e == ESP_OK;
 }
+int16_t rtcj_net_year;                 /* (0.4.5) rtc_judge.h: the year the last good sync confirmed, 0 = none (main.c sets it) */
 int64_t clock_port_now_unix(void) {
-    time_t now = time(NULL); return now > 1700000000 ? (int64_t)now : 0;   /* 0 until the RTC sets it */
+    /* 0 until the RTC sets it; (0.4.4) 0 too for a time past the year cap (rtc_judge.h): the system clock survives a
+       restart and a flash in RTC memory, so a year a never-set chip gave the run before (2044) would carry past the judge */
+    time_t now = time(NULL); return now > 1700000000 && rtcj_unix_sane((int64_t)now) ? (int64_t)now : 0;
 }
 
 /* ---- the shelf's ports (the tank switcher, common/shelf.h): the `storage`
@@ -148,6 +158,18 @@ bool shelf_port_frame_del(const char *key) {
     esp_err_t e = nvs_erase_key(h, key); if (e == ESP_OK) e = nvs_commit(h);
     nvs_close(h);
     return e == ESP_OK || e == ESP_ERR_NVS_NOT_FOUND;
+}
+bool persist_port_rescue_erase(void) {            /* storage's first SHELF_BASE: main.c's raw NVS copy, if one was ever made (shelf.h) */
+    const esp_partition_t *p = shelf_part();
+    if (!p) return true;                          /* (no storage partition: no copy) */
+    uint8_t b[256]; bool blank = true;
+    for (uint32_t o = 0; o < SHELF_BASE && blank; o += sizeof b) {
+        if (esp_partition_read(p, o, b, sizeof b) != ESP_OK) return false;
+        for (size_t k = 0; k < sizeof b && blank; k++) blank = b[k] == 0xff;
+    }
+    if (blank) return true;
+    ESP_LOGW(TAG, "the NVS rescue copy at storage+0 erased");
+    return esp_partition_erase_range(p, 0, SHELF_BASE) == ESP_OK;
 }
 bool persist_port_forget(void) {                  /* the save on the glass only: a fresh tank comes in */
     if (s_save_blocked) return false;             /* (a save we could not load is never thrown away for a fresh one) */

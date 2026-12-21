@@ -39,6 +39,8 @@ tools/boards.local.sh
 sim/build-square/
 sim/fishsim-square
 sim/build-arm*/
+sim/fishsim-swap
+firmware/keys
 
 # local community-port builds, reports and device backup
 firmware/build-triviapod/

@@ -4,34 +4,36 @@
 #define POCKET_TANK_ICONS_H
 #include <stdint.h>
 
-typedef struct { uint8_t w, h; const uint16_t *rgb; const uint8_t *a; } icon_t;
+/* bits 1/2/4/8: px holds each pixel's index into pal (RGB565) / pa (alpha), packed LSB first;
+ * bits 0: a raw icon, pal = w*h RGB565 pixels, pa = w*h alphas (more than 256 pairs). */
+#ifndef ICON_PAGED_Q
+#define ICON_PAGED_Q const   /* (0.4.5: empty only in a pocket build with its page icons unpacked at page time, icons_pz.c) */
+#endif
+typedef struct { uint8_t w, h, bits; const uint16_t *pal; const uint8_t *pa; const uint8_t *px; } icon_t;
+static inline void icon_at(const icon_t *ic, int k, uint16_t *rgb, uint8_t *a) {   /* pixel k (row-major) */
+    unsigned v = (unsigned)k;
+    if (ic->bits) { unsigned b = ic->bits, bit = (unsigned)k * b; v = (ic->px[bit >> 3] >> (bit & 7)) & ((1u << b) - 1); }
+    *rgb = ic->pal[v]; *a = ic->pa[v];
+}
 
-extern const icon_t icon_bg_thumb_0;
-extern const icon_t icon_bg_thumb_1;
-extern const icon_t icon_bg_thumb_2;
-extern const icon_t icon_bg_thumb_3;
-extern const icon_t icon_bg_thumb_4;
-extern const icon_t icon_bg_thumb_5;
-extern const icon_t icon_bg_thumb_6;
-extern const icon_t icon_bg_thumb_7;
-extern const icon_t icon_foot_close;
-extern const icon_t icon_foot_my_tanks;
-extern const icon_t icon_foot_passport;
-extern const icon_t icon_foot_sand_dollar;
-extern const icon_t icon_foot_settings;
-extern const icon_t icon_bold;
-extern const icon_t icon_cautious;
+extern ICON_PAGED_Q icon_t icon_bg_thumb_0;
+extern ICON_PAGED_Q icon_t icon_bg_thumb_1;
+extern ICON_PAGED_Q icon_t icon_bg_thumb_10;
+extern ICON_PAGED_Q icon_t icon_bg_thumb_2;
+extern ICON_PAGED_Q icon_t icon_bg_thumb_3;
+extern ICON_PAGED_Q icon_t icon_bg_thumb_4;
+extern ICON_PAGED_Q icon_t icon_bg_thumb_5;
+extern ICON_PAGED_Q icon_t icon_bg_thumb_6;
+extern ICON_PAGED_Q icon_t icon_bg_thumb_7;
+extern ICON_PAGED_Q icon_t icon_bg_thumb_8;
+extern ICON_PAGED_Q icon_t icon_bg_thumb_9;
+extern ICON_PAGED_Q icon_t icon_foot_close;
+extern ICON_PAGED_Q icon_t icon_foot_my_tanks;
+extern ICON_PAGED_Q icon_t icon_foot_passport;
+extern ICON_PAGED_Q icon_t icon_foot_sand_dollar;
+extern ICON_PAGED_Q icon_t icon_foot_settings;
 extern const icon_t icon_curiosity;
-extern const icon_t icon_curious;
-extern const icon_t icon_energy;
-extern const icon_t icon_hunger;
-extern const icon_t icon_shy;
-extern const icon_t icon_social;
-extern const icon_t icon_solo;
-extern const icon_t icon_stress;
-extern const icon_t icon_trust;
-extern const icon_t icon_unknown_16;
-extern const icon_t icon_unknown_24;
+extern ICON_PAGED_Q icon_t icon_unknown_24;
 extern const icon_t icon_ms_crab_find;
 extern const icon_t icon_ms_first_bubbles;
 extern const icon_t icon_ms_first_dart;
@@ -51,27 +53,38 @@ extern const icon_t icon_ms_full_school;
 extern const icon_t icon_ms_sand_dollar;
 extern const icon_t icon_ms_seahorse_fed;
 extern const icon_t icon_ms_tank_changed_someone;
-extern const icon_t icon_shop_castle;
-extern const icon_t icon_shop_cluster;
-extern const icon_t icon_shop_coral;
-extern const icon_t icon_shop_crab;
-extern const icon_t icon_shop_plant;
-extern const icon_t icon_shop_pumpkin;
+extern ICON_PAGED_Q icon_t icon_settings_link;
+extern ICON_PAGED_Q icon_t icon_settings_updates;
+extern ICON_PAGED_Q icon_t icon_shop_breed;
+extern ICON_PAGED_Q icon_t icon_shop_castle_1;
+extern ICON_PAGED_Q icon_t icon_shop_castle_2;
+extern ICON_PAGED_Q icon_t icon_shop_castle_3;
+extern ICON_PAGED_Q icon_t icon_shop_cluster;
+extern ICON_PAGED_Q icon_t icon_shop_coral;
+extern ICON_PAGED_Q icon_t icon_shop_crab;
+extern ICON_PAGED_Q icon_t icon_shop_octopus;
+extern ICON_PAGED_Q icon_t icon_shop_plant;
+extern ICON_PAGED_Q icon_t icon_shop_pumpkin;
 extern const icon_t icon_shop_sand_dollar_16;
-extern const icon_t icon_shop_sand_dollar_64;
-extern const icon_t icon_shop_seahorse;
-extern const icon_t icon_shop_shrimp;
-extern const icon_t icon_shop_snail;
-extern const icon_t icon_shop_tab_bg;
-extern const icon_t icon_shop_tab_decor;
-extern const icon_t icon_shop_tab_earn;
-extern const icon_t icon_shop_urchin;
-extern const icon_t icon_shop_volcano;
+extern ICON_PAGED_Q icon_t icon_shop_sand_dollar_64;
+extern ICON_PAGED_Q icon_t icon_shop_seahorse;
+extern ICON_PAGED_Q icon_t icon_shop_shrimp;
+extern ICON_PAGED_Q icon_t icon_shop_snail;
+extern ICON_PAGED_Q icon_t icon_shop_tab_bg;
+extern ICON_PAGED_Q icon_t icon_shop_tab_decor;
+extern ICON_PAGED_Q icon_t icon_shop_tab_earn;
+extern ICON_PAGED_Q icon_t icon_shop_tree;
+extern ICON_PAGED_Q icon_t icon_shop_urchin;
+extern ICON_PAGED_Q icon_t icon_shop_volcano;
 extern const icon_t icon_snail_glass;
 extern const icon_t icon_snail_upright;
-extern const icon_t icon_tool_lock_closed;
-extern const icon_t icon_tool_lock_open;
+extern const icon_t icon_tool_breed;
+extern const icon_t icon_tool_give;
 extern const icon_t icon_tool_scissors;
 extern const icon_t icon_tool_sponge;
+
+#define ICONS_N 66
+#define ICONS_PIXEL_HASH 0x3fff212du
+extern const icon_t *const icons_all[ICONS_N];   /* every icon, for the sim's check (the firmware's linker drops it) */
 
 #endif
