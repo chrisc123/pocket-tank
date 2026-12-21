@@ -79,7 +79,11 @@
 #else
 #define NET_HOSTED 0
 #define NET_TLS    1
+#ifdef BOARD_TRIVIAPOD
+#define NET_CREW   0
+#else
 #define NET_CREW   1
+#endif
 #endif
 
 static const char *TAG = "net";
@@ -87,7 +91,11 @@ static const char *TAG = "net";
 /* the release channel: latest-<board>.json, the board this tank IS (0.3.9.3,
  * update_target_board: another board's version installed here fetches this
  * board's own) */
+#ifdef BOARD_TRIVIAPOD
+#define OTA_MANIFEST_BASE "https://github.com/chrisc123/pocket-tank/releases/latest/download/latest-"
+#else
 #define OTA_MANIFEST_BASE "https://github.com/mediacutlet/pocket-tank/releases/latest/download/latest-"
+#endif
 /* the Hatchery Crew check (docs/hatchery-crew.md, 0.4.1): asked before the
  * manifest; a crew board is pointed at the early builds' manifest. Any
  * answer but a clear one leaves the release channel alone. */

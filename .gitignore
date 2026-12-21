@@ -48,3 +48,4 @@ firmware/build-check-*/
 firmware/host_test/decide_host
 work_in_progress/
 firmware/host_test/triviapod_host
+firmware/dependencies.lock

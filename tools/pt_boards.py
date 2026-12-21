@@ -149,7 +149,7 @@ def check_release_image(path):
 # rinv, m'), the digest `espsecure.py signature_info_v2` prints and `tools/ota_key.sh --pub` gives from the key file.
 # Read 2026-12-16 from signed images only (never the private key): the 0.3.0 OTA image (ota/pocket_tank-v0.3.0.bin),
 # the 0.4.3 crew OTA test images (four boards) and the eight 0.4.5 gate G8 builds - all the same key.
-PROJECT_KEY_DIGEST = "b66ba1844cd7ac95b53b5591aec0d1952ee7af3910b9ed669c246e4fad078bb9"
+PROJECT_KEY_DIGEST = "fcd08d33d4a15e344deb3800ef04c3137bf4f8d7cd4507237eddf8a9bb353070"
 SIG_SECTOR, SIG_BLOCK_LEN = 4096, 1216
 
 

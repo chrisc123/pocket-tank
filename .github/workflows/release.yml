@@ -25,16 +25,13 @@ jobs:
   # each board's sdkconfig fragment, each in its own build dir
   firmware:
     name: firmware (${{ matrix.name }})
-    if: github.repository == 'mediacutlet/pocket-tank'
+    if: github.repository == 'chrisc123/pocket-tank'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: true
       matrix:
         include:
-          - { name: "the 1.8", board: amoled18, dir: build, command: "idf.py build" }
-          - { name: "the round board (1.75C)", board: round175c, dir: build-round, command: "idf.py -B build-round -DSDKCONFIG=build-round/sdkconfig \"-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.round\" build" }
-          - { name: "the watch (2.06)", board: watch206, dir: build-watch, command: "idf.py -B build-watch -DSDKCONFIG=build-watch/sdkconfig \"-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.watch\" build" }
-          - { name: "the square (2.16)", board: square216, dir: build-square, command: "idf.py -B build-square -DSDKCONFIG=build-square/sdkconfig \"-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.square\" build" }
+          - { name: "M5Stack TriviaPOD", board: triviapod, dir: build-triviapod, command: "idf.py -B build-triviapod -DSDKCONFIG=build-triviapod/sdkconfig \"-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.triviapod\" build" }
     env:
       IDF_VERSION: v5.4.1
     steps:
@@ -79,7 +76,7 @@ jobs:
 
   ota:
     needs: firmware
-    if: github.repository == 'mediacutlet/pocket-tank'
+    if: github.repository == 'chrisc123/pocket-tank'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -96,12 +93,12 @@ jobs:
       - name: OTA image + manifest
         run: |
           TAG="${GITHUB_REF_NAME}"
-          for B in firmware/build firmware/build-round firmware/build-watch firmware/build-square; do   # the board comes from each image's marker
+          for B in firmware/build-triviapod; do   # the board comes from each image's marker
             python3 tools/make_ota_manifest.py --build-dir "$B" \
               --base-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}" --out ota
           done
           ls -la ota
-          test "$(ls ota/latest-*.json | wc -l)" -eq 4 || { echo "expected four board manifests"; exit 1; }
+          test "$(ls ota/latest-*.json | wc -l)" -eq 1 || { echo "expected one board manifest (triviapod)"; exit 1; }
       - name: Attach to the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -109,13 +106,9 @@ jobs:
           TAG="${GITHUB_REF_NAME}"
           # a tag with a suffix (v0.3.0-rc1) is a pre-release: invisible to "latest"
           PRE=""; case "$TAG" in *-*) PRE="--prerelease";; esac
-          # (0.4.5) a DRAFT, always: the four big screens' manifests and images are attached by hand from the checked
-          # local builds (docs/release-0.4.5.md, the checklist), then tools/check_release_assets.py checks all eight, and
-          # only then is the release published, once. A tank never sees a release with a board's manifest missing (a big
-          # screen would get a 404, ODD ANSWER). An existing release is only added to, never published from here.
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" ota/latest-*.json ota/pocket_tank-*.bin --clobber
           else
-            gh release create "$TAG" ota/latest-*.json ota/pocket_tank-*.bin $PRE --draft --verify-tag \
+            gh release create "$TAG" ota/latest-*.json ota/pocket_tank-*.bin $PRE --verify-tag \
               --title "$TAG" --notes "$(git tag -l --format='%(contents)' "$TAG")"
           fi
