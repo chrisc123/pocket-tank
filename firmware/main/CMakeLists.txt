@@ -1,9 +1,9 @@
-set(SRCS main.c director.c brightness.c batlog.c codec_port.c advisor_llm_esp.c imu_port_qmi8658.c
+set(SRCS main.c director.c brightness.c batlog.c codec_port.c advisor_llm_esp.c
          update_mode.c model_trailer.c link_dev.c err_number.c)
 if(CONFIG_POCKET_TANK_TRIVIAPOD)
-    list(APPEND SRCS board_triviapod.c)
+    list(APPEND SRCS board_triviapod.c imu_port_bmi270.c)
 else()
-    list(APPEND SRCS battery_port_axp2101.c)
+    list(APPEND SRCS battery_port_axp2101.c imu_port_qmi8658.c)
 endif()
 if(NOT CONFIG_POCKET_TANK_P4)   # THE BLACK BOX and THE I2C BUS GUARD (0.4.3): the pocket boards only. The big screens have never run them (blackbox.h)
     list(APPEND SRCS blackbox.c blackbox_ring.c i2c_guard.c)
