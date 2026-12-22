@@ -39,9 +39,9 @@
 
 static const char *TAG = "imu";
 static i2c_master_dev_handle_t s_dev;
-static bool s_auto_rotate = false; /* Enable after confirming upright g=[x y z] on hardware */
-static int s_up_axis = 1;
-static int s_up_sign = -1;
+static bool s_auto_rotate = true;  /* Calibrated on hardware 2026-12-22: upright g=[-14388, 167, 6788], flat g=[1462, -3018, 16153] */
+static int s_up_axis = 0;          /* X axis */
+static int s_up_sign = -1;         /* -X is up */
 static int s_q;
 static bool s_sides;
 static int s_side_sign = 1;
@@ -193,6 +193,8 @@ void imu_port_poll(int64_t now_us) {
     if (s_streak >= FLIP_HOLD_POLLS) {
         s_q = want;
         s_streak = 0;
+        static const char *const QN[4] = { "upright", "on its side (left edge down)", "inverted", "on its side (right edge down)" };
+        ESP_LOGI(TAG, "orientation: %s", QN[s_q]);
     }
 }
 

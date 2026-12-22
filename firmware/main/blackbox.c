@@ -413,8 +413,8 @@ void blackbox_print(bool all) {
         if (b->crumb_i2c) ESP_LOGW(TAG, "  ... to the chip at 0x%02x", b->crumb_i2c);
         if (b->flags & BB_BF_PMIC) {
 #ifdef BOARD_TRIVIAPOD
-            const unsigned vbat_mv = (unsigned)b->pmic[8] | ((unsigned)(b->pmic[9] & 0x0F) << 8);
-            const unsigned vin_mv = (unsigned)b->pmic[10] | ((unsigned)(b->pmic[11] & 0x0F) << 8);
+            const unsigned vbat_mv = (unsigned)b->pmic[8] | ((unsigned)b->pmic[9] << 8);
+            const unsigned vin_mv = (unsigned)b->pmic[10] | ((unsigned)b->pmic[11] << 8);
             ESP_LOGI(TAG, "  M5PM1 at boot: pwr_src=%02x wake_src=%02x pwr_cfg=%02x hold=%02x lvp=%02x i2c_cfg=%02x wdt=%02x gpio_in=%02x | vbat=%u mV vin=%u mV | irq=%02x/%02x/%02x btn=%02x%s",
                      b->pmic[0], b->pmic[1], b->pmic[2], b->pmic[3], b->pmic[4], b->pmic[5], b->pmic[6], b->pmic[7],
                      vbat_mv, vin_mv, b->pmic[12], b->pmic[13], b->pmic[14], b->pmic[15],
