@@ -16,7 +16,7 @@
 struct host_i2c { int addr; uint8_t reg[256]; };
 static struct host_i2c chips[128];
 static int64_t clock_us = 1000;
-static int pm_failures = 2, pm_writes, failures, lock_depth, notifications;
+static int pm_failures = 2, pm_writes, io_failures, io_wake_writes, tp_calls, failures, lock_depth, notifications;
 static unsigned requested_ms, motor_delay, motor_peak;
 static int notify_action;
 static uint64_t configured_pins;
@@ -47,11 +47,15 @@ int i2c_master_bus_add_device(i2c_master_bus_handle_t bus, const i2c_device_conf
     (void)bus; assert(c->device_address < 128); *out = &chips[c->device_address]; (*out)->addr = c->device_address; return 0;
 }
 int i2c_master_transmit_receive(i2c_master_dev_handle_t d, const void *reg, size_t nreg, void *out, size_t n, int timeout) {
-    (void)timeout; assert(nreg == 1); memcpy(out, d->reg + *(const uint8_t *)reg, n); return 0;
+    (void)timeout; assert(nreg == 1);
+    if (d->addr == 0x15) tp_calls++;
+    memcpy(out, d->reg + *(const uint8_t *)reg, n); return 0;
 }
 int i2c_master_transmit(i2c_master_dev_handle_t d, const void *buf, size_t n, int timeout) {
     (void)timeout; const uint8_t *b = buf;
     if (d->addr == 0x6E && b[0] == 9) { pm_writes++; if (pm_failures-- > 0) return -1; }
+    if (d->addr == 0x4F && b[0] == 0x23) { io_wake_writes++; if (io_failures-- > 0) return -1; }
+    if (d->addr == 0x15) tp_calls++;
     if (d->addr == 0x4F && b[0] == 5) assert(lock_depth || !motor_fn);
     if (d->addr == 0x4F && b[0] == 0x1B && n == 3 && (b[1] || b[2])) motor_peak = b[1] | b[2] << 8;
     memcpy(d->reg + b[0], b + 1, n - 1); return 0;
@@ -66,9 +70,38 @@ int main(void) {
     CHECK(T_PIN_BLUE == 2 && T_PIN_GREEN == 1);
     memset(keys, 1, sizeof keys);
     chips[0x4F].reg[5] = 1; chips[0x4F].reg[6] = 0x80;
+    /* Cold boot with M5IOE1 (0x4F) dead: PMIC stays usable and 0x15 touch is never hammered. */
+    io_failures = 100;
+    CHECK(!triviapod_init((void *)1));
+    CHECK(pm_writes == 3);
+    CHECK(io_wake_writes == 20);
+    CHECK(battery_port_init((void *)1));
+    {
+        mv(0x22, 3850); mv(0x24, 5000); chips[0x6E].reg[0x12] = 0;
+        float frac0; bool chg0;
+        CHECK(battery_port_read(&frac0, &chg0) && chg0 && battery_port_vbat_mv() == 3850);
+        battery_port_key_init();
+        CHECK(poll(40, false, 0) == 0);
+        CHECK(poll(10, true, 0) == 0); CHECK(poll(40, true, 0) == 0);
+        CHECK(poll(10, false, 0) == 0); CHECK(poll(40, false, 0) == 1);
+        chips[0x6E].reg[0x0C] = 0;
+        CHECK(!battery_port_poweroff() && chips[0x6E].reg[0x0C] == 0xA1);
+    }
+    {
+        uint16_t rx = 0, ry = 0; bool rdown = true;
+        int before_tp = tp_calls;
+        CHECK(!triviapod_touch_sleep());
+        CHECK(!triviapod_touch_read(&rx, &ry, &rdown) && !rdown);
+        CHECK(tp_calls == before_tp);
+        CHECK(!triviapod_amp(true));
+    }
+    /* Retry once M5IOE1 wakes on the 6th attempt: succeeds without re-running PMIC init. */
+    io_failures = 5; io_wake_writes = 0;
+    int64_t retry_t0 = clock_us;
     CHECK(triviapod_init((void *)1));
     CHECK(pm_writes == 3);
-    CHECK(clock_us >= 161000);  /* reset delays plus the two 10 ms retries */
+    CHECK(io_wake_writes == 6);
+    CHECK(clock_us - retry_t0 >= 5 * 25000 + 140000);
     CHECK(configured_pins == ((1ULL << 1) | (1ULL << 2) | (1ULL << 12)));
     CHECK((chips[0x4F].reg[5] & 1) && (chips[0x4F].reg[6] & 0x80));
     CHECK(!(chips[0x4F].reg[6] & 3)); /* motor + amp off at boot */
@@ -98,6 +131,7 @@ int main(void) {
     triviapod_haptic_cue(SND_EAT); triviapod_haptic_cue(SND_BUBBLES); triviapod_haptic_cue(SND_WHEEL_TICK);
     CHECK(notifications == n_haptic);
     mv(0x22, 3900); mv(0x24, 5000); chips[0x6E].reg[0x12] = 0;
+    clock_us += 1000001;
     float frac; bool charging;
     CHECK(battery_port_read(&frac, &charging) && charging && frac > 0 && frac < 1);
     CHECK(battery_port_state() == BAT_CHARGING && battery_port_vbat_mv() == 3900);

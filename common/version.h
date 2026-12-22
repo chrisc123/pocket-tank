@@ -27,9 +27,9 @@
 #define PT_RELEASE_MAJOR 0
 #define PT_RELEASE_MINOR 4
 #define PT_RELEASE_PATCH 5
-#define PT_RELEASE_HOTFIX 0                    /* a fourth part (2026-10-21): a fix between patches - 0.3.8.1 - that
+#define PT_RELEASE_HOTFIX 1                    /* a fourth part (2026-10-21): a fix between patches - 0.3.8.1 - that
                                                   must not burn the next number. 0 = none, and the string has three parts */
-#define PT_RELEASE       "0.4.5"
+#define PT_RELEASE       "0.4.5.1"
 #define PT_RELEASE_STAGE "alpha"               /* pre-1.0: shown beside the number ("alpha" in a release; "dev" on main between them) */
 /* the packed number the tank compares (update.c newer(), the save's stamp):
  * a byte each, major.minor.patch.hotfix. Until 0.3.8 it was three bytes

@@ -27,7 +27,7 @@ static SemaphoreHandle_t s_lock;
 static TaskHandle_t s_motor;
 static portMUX_TYPE s_haptic_lock = portMUX_INITIALIZER_UNLOCKED;
 static int64_t s_haptic_at;
-static bool s_ready, s_motor_enabled, s_power_irq_seen;
+static bool s_pm_ready, s_io_ready, s_touch_ready, s_keys_ready, s_motor_enabled, s_power_irq_seen;
 static bool s_key_armed, s_key_down, s_key_candidate, s_key_long;
 static int64_t s_key_changed, s_key_at;
 static unsigned s_clicks, s_click_credits;
@@ -119,15 +119,16 @@ void triviapod_haptic_cue(int cue) {
     if (ready && s_motor) xTaskNotify(s_motor, ms, achievement ? eSetValueWithOverwrite : eSetValueWithoutOverwrite);
 }
 void triviapod_motor_stop(void) {
-    if (!s_lock) return;
+    if (!s_lock || !s_io_ready) return;
     xSemaphoreTake(s_lock, portMAX_DELAY);
     s_motor_enabled = false;
     write_reg(s_io, 0x1B, 0, 2);
     xSemaphoreGive(s_lock);
 }
-bool triviapod_amp(bool on) { return io_level(IO_AMP, on ? IO_AMP : 0); }
+bool triviapod_amp(bool on) { return s_io_ready && io_level(IO_AMP, on ? IO_AMP : 0); }
 
 bool triviapod_panel_reset(void) {
+    if (!s_io_ready) return false;
     if (!io_level(IO_OLED | IO_LCD | IO_TOUCH, IO_OLED)) return false;
     vTaskDelay(pdMS_TO_TICKS(20));
     if (!io_level(IO_LCD | IO_TOUCH, IO_LCD | IO_TOUCH)) return false;
@@ -136,15 +137,22 @@ bool triviapod_panel_reset(void) {
     return triviapod_touch_init();
 }
 void triviapod_panel_sleep(void) {
+    if (!s_io_ready) return;
     triviapod_motor_stop();
     triviapod_touch_sleep();
 }
-bool triviapod_touch_init(void) { return write_reg(s_tp, 0xFE, 1, 1); }
-bool triviapod_touch_sleep(void) { return write_reg(s_tp, 0xE5, 3, 1); }
+bool triviapod_touch_init(void) {
+    s_touch_ready = s_io_ready && write_reg(s_tp, 0xFE, 1, 1);
+    return s_touch_ready;
+}
+bool triviapod_touch_sleep(void) {
+    return s_io_ready && s_touch_ready && write_reg(s_tp, 0xE5, 3, 1);
+}
 bool triviapod_touch_read(uint16_t *x, uint16_t *y, bool *down) {
     uint8_t b[5], reg = 2;
     *down = false;
-    if (!s_tp || i2c_master_transmit_receive(s_tp, &reg, 1, b, sizeof b, 20) != ESP_OK) return false;
+    if (!s_io_ready || !s_touch_ready || !s_tp) return false;
+    if (i2c_master_transmit_receive(s_tp, &reg, 1, b, sizeof b, 20) != ESP_OK) return false;
     if ((b[0] & 15) != 0) {
         uint16_t rx = ((b[1] & 15) << 8) | b[2], ry = ((b[3] & 15) << 8) | b[4];
         if (rx >= R_PANEL || ry >= R_PANEL) return false;
@@ -153,24 +161,43 @@ bool triviapod_touch_read(uint16_t *x, uint16_t *y, bool *down) {
     return true;
 }
 bool triviapod_init(i2c_master_bus_handle_t bus) {
-    s_lock = xSemaphoreCreateMutex();
-    if (!s_lock || !add_device(bus, 0x6E, 100000, &s_pm) || !add_device(bus, 0x4F, 100000, &s_io) ||
-        !add_device(bus, 0x15, 400000, &s_tp)) return false;
-    if (!write_reg(s_pm, 0x09, 0, 1) || !write_reg(s_pm, 0x0A, 0, 1) ||
-        !pm_bits(0x16, 0xF0, 0) || !pm_bits(0x13, 8, 0) || !pm_bits(0x11, 8, 0) ||
-        !pm_bits(0x10, 12, 8) || !pm_bits(0x06, 8, 0) || !pm_bits(0x49, 0x7F, 0x39) ||
-        !pm_bits(0x43, 0x1F, 0x1F) || !pm_bits(0x44, 0x3F, 0x3F) || !pm_bits(0x45, 7, 2) ||
-        !pm_bits(0x13, 2, 2) || !pm_bits(0x16, 12, 4) ||
-        !write_reg(s_pm, 0x40, 0, 1) || !write_reg(s_pm, 0x41, 0, 1) || !write_reg(s_pm, 0x42, 0, 1)) return false;
-    if (!write_reg(s_io, 0x23, 0, 1) || !write_reg(s_io, 0x1B, 0, 2) || !io_bits(0x13, IO_USED, 0) ||
-        !io_bits(0x05, IO_USED, IO_AUDIO | IO_LCD | IO_TOUCH | IO_OLED) || !io_bits(0x03, IO_USED, IO_USED)) return false;
+    if (!s_keys_ready) {
+        gpio_config_t keys = { .pin_bit_mask = (1ULL << T_PIN_BLUE) | (1ULL << T_PIN_GREEN) | (1ULL << T_PIN_PWR_IRQ), .mode = GPIO_MODE_INPUT,
+                              .pull_up_en = GPIO_PULLUP_ENABLE };
+        if (gpio_config(&keys) != ESP_OK) return false;
+        s_keys_ready = true;
+    }
+    if (!s_lock) s_lock = xSemaphoreCreateMutex();
+    if (!s_lock) return false;
+    if (!s_pm && !add_device(bus, 0x6E, 100000, &s_pm)) return false;
+    if (!s_io && !add_device(bus, 0x4F, 100000, &s_io)) return false;
+    if (!s_tp && !add_device(bus, 0x15, 400000, &s_tp)) return false;
+    if (!s_pm_ready) {
+        if (!write_reg(s_pm, 0x09, 0, 1) || !write_reg(s_pm, 0x0A, 0, 1) ||
+            !pm_bits(0x16, 0xF0, 0) || !pm_bits(0x13, 8, 0) || !pm_bits(0x11, 8, 0) ||
+            !pm_bits(0x10, 12, 8) || !pm_bits(0x06, 8, 0) || !pm_bits(0x49, 0x7F, 0x39) ||
+            !pm_bits(0x43, 0x1F, 0x1F) || !pm_bits(0x44, 0x3F, 0x3F) || !pm_bits(0x45, 7, 2) ||
+            !pm_bits(0x13, 2, 2) || !pm_bits(0x16, 12, 4) ||
+            !write_reg(s_pm, 0x40, 0, 1) || !write_reg(s_pm, 0x41, 0, 1) || !write_reg(s_pm, 0x42, 0, 1)) return false;
+        /* Keep PMIC battery/key/power-off working even if M5IOE1 is slow or down. */
+        s_pm_ready = true;
+    }
+    if (!s_io_ready) {
+        /* M5IOE1 can NACK briefly after a cold power-on from deep discharge; poll up to 500 ms. */
+        bool io_alive = false;
+        uint8_t wake[2] = { 0x23, 0 };
+        for (int i = 0; i < 20; i++) {
+            if (i2c_master_transmit(s_io, wake, sizeof wake, 50) == ESP_OK) { io_alive = true; break; }
+            if (i < 19) vTaskDelay(pdMS_TO_TICKS(25));
+        }
+        if (!io_alive) { ESP_LOGW(TAG, "M5IOE1 (0x4F) did not answer after 20 tries"); return false; }
+        if (!write_reg(s_io, 0x1B, 0, 2) || !io_bits(0x13, IO_USED, 0) ||
+            !io_bits(0x05, IO_USED, IO_AUDIO | IO_LCD | IO_TOUCH | IO_OLED) || !io_bits(0x03, IO_USED, IO_USED)) return false;
+        s_io_ready = true;
+    }
     if (!triviapod_panel_reset()) return false;
-    gpio_config_t keys = { .pin_bit_mask = (1ULL << T_PIN_BLUE) | (1ULL << T_PIN_GREEN) | (1ULL << T_PIN_PWR_IRQ), .mode = GPIO_MODE_INPUT,
-                          .pull_up_en = GPIO_PULLUP_ENABLE };
-    if (gpio_config(&keys) != ESP_OK) return false;
-    if (write_reg(s_io, 0x25, 2000, 2) && xTaskCreate(motor_task, "motor", 2048, NULL, 5, &s_motor) == pdPASS)
+    if (!s_motor && write_reg(s_io, 0x25, 2000, 2) && xTaskCreate(motor_task, "motor", 2048, NULL, 5, &s_motor) == pdPASS)
         s_motor_enabled = true;
-    s_ready = true;
     ESP_LOGI(TAG, "M5PM1/M5IOE1 ready, motor %s", s_motor ? "ready" : "unavailable");
     return true;
 }
@@ -186,10 +213,10 @@ bool triviapod_feed_pressed(int64_t now) {
     return pressed;
 }
 
-bool battery_port_init(i2c_master_bus_handle_t bus) { (void)bus; return s_ready; }
+bool battery_port_init(i2c_master_bus_handle_t bus) { (void)bus; return s_pm_ready; }
 bool battery_port_read(float *frac, bool *charging) {
     int64_t now = esp_timer_get_time();
-    if (!s_ready) return false;
+    if (!s_pm_ready) return false;
     if (!s_sample_at || now - s_sample_at >= 1000000) {
         uint8_t vbat[2], vin[2], in;
         s_sample_at = now;
@@ -221,7 +248,7 @@ void battery_port_key_init(void) {
 int battery_port_key_poll(void) {
     uint8_t state, irq = 0;
     int64_t now = esp_timer_get_time();
-    if (!s_ready || !read_reg(s_pm, 0x48, &state, 1)) { s_key_changed = now; s_key_at = 0; return 0; }
+    if (!s_pm_ready || !read_reg(s_pm, 0x48, &state, 1)) { s_key_changed = now; s_key_at = 0; return 0; }
     bool irq_ok = read_reg(s_pm, 0x42, &irq, 1);
     if (irq_ok && (irq & 5) && !gpio_get_level(T_PIN_PWR_IRQ)) s_power_irq_seen = true;
     if (irq_ok && (irq & 5) && write_reg(s_pm, 0x42, 0, 1))
@@ -265,7 +292,7 @@ bool triviapod_wake_pressed(bool gpio_wakeup, int key_event) {
 }
 bool battery_port_poweroff(void) {
     triviapod_motor_stop();
-    if (!s_ready || !write_reg(s_pm, 0x0C, 0xA1, 1)) return false;
+    if (!s_pm_ready || !write_reg(s_pm, 0x0C, 0xA1, 1)) return false;
     vTaskDelay(pdMS_TO_TICKS(500));
     ESP_LOGE(TAG, "M5PM1 shutdown returned with power still on");
     return false;
@@ -273,7 +300,7 @@ bool battery_port_poweroff(void) {
 bool battery_port_set_rail(const char *name, bool on) {
     /* Keep AU_L3B powered: the codec state survives the player's idle path.
      * There is no AXP2101 rail map or programmable charge current here. */
-    return s_ready && name && !strcmp(name, "aldo1") && (!on || io_level(IO_AUDIO, IO_AUDIO));
+    return s_io_ready && name && !strcmp(name, "aldo1") && (!on || io_level(IO_AUDIO, IO_AUDIO));
 }
 void battery_port_trim_rails(void) { }
 void battery_port_pin_rail(const char *name) { (void)name; }

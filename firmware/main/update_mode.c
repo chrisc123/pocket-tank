@@ -137,7 +137,7 @@ void provision_mode_request(void) {
     vTaskDelay(pdMS_TO_TICKS(150));
     esp_restart();
 }
-#ifdef TANK_WATCH   /* (the watch's image alone restarts for its panel, main.c) */
+#if defined(TANK_WATCH) || defined(BOARD_TRIVIAPOD)   /* (the watch and TriviaPOD restart for a panel not found at boot, main.c) */
 #define PROV_USB_MAGIC 0x50555342u         /* "PUSB": this boot's USB reset, kept through the watch's panel restart */
 RTC_NOINIT_ATTR static uint32_t s_prov_usb, s_prov_usb_check;
 void provision_mode_keep_usb(void) {
@@ -147,7 +147,7 @@ void provision_mode_keep_usb(void) {
 bool provision_mode_wanted(void) {
     s_prov_asked = s_prov == PROV_MAGIC && s_prov_check == ~PROV_MAGIC;
     s_prov = 0; s_prov_check = 0;          /* one boot only */
-#ifdef TANK_WATCH
+#if defined(TANK_WATCH) || defined(BOARD_TRIVIAPOD)
     const bool usb_kept = s_prov_usb == PROV_USB_MAGIC && s_prov_usb_check == ~PROV_USB_MAGIC;
     s_prov_usb = 0; s_prov_usb_check = 0;  /* (one restart only) */
 #else

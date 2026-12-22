@@ -536,7 +536,16 @@ bool display_port_init(void) {
         .clk_source = I2C_CLK_SRC_DEFAULT, .glitch_ignore_cnt = 7, .flags.enable_internal_pullup = true };
     ESP_ERROR_CHECK(i2c_new_master_bus(&bus, &s_i2c));
 #ifdef BOARD_TRIVIAPOD
-    s_round = triviapod_init(s_i2c);
+    int tries = 0;
+    for (;;) {
+        tries++;
+        s_round = triviapod_init(s_i2c);
+        if (s_round || tries >= BOARD_TRIES) break;
+        ESP_LOGW(TAG, "TriviaPOD init %d of %d failed - I2C bus reset, then retry", tries, BOARD_TRIES);
+        i2c_guard_recover("TriviaPOD init");
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+    blackbox_boot_board(s_round ? tries : 0);
     if (!s_round) { s_probed = true; ESP_LOGE(TAG, "TriviaPOD power/reset setup failed: panel stays dark"); return false; }
     const bool mic = true;
 #else
@@ -768,6 +777,8 @@ bool display_port_board_back(void) {
                                                                                                     is the watch's I2S line - a square's chip
                                                                                                     answers, a watch has none at 0x5A) */
     return board_decide(c).watch;
+#elif defined(BOARD_TRIVIAPOD)
+    return !s_panel && s_i2c && i2c_master_probe(s_i2c, 0x4F, 50) == ESP_OK;
 #else
     return false;
 #endif

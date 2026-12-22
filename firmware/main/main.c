@@ -776,8 +776,9 @@ static void enter_sleep_for(int wake_after_s) {
     int64_t grace_us = wake_after_s > 0 ? DIRECTOR_GRACE_US : s_rtc ? SLEEP_GRACE_US : SLEEP_GRACE_CLOCKLESS_US;
 #ifdef BOARD_TRIVIAPOD
     const int64_t key_poll_us = 50000;
-    const bool keep_polled_sleep = wake_after_s <= 0 && !triviapod_power_irq_ready();
-    if (keep_polled_sleep) ESP_LOGW(TAG, "power IRQ not observed on GPIO12: normal sleep stays in polled light sleep");
+    /* M5PM1 soft power-off wakes in hardware on the red key or USB, so only hold light sleep when we cannot power off. */
+    const bool keep_polled_sleep = wake_after_s <= 0 && !night_powers_off() && !triviapod_power_irq_ready();
+    if (keep_polled_sleep) ESP_LOGW(TAG, "power IRQ not observed on GPIO12 and no night power-off: normal sleep stays in polled light sleep");
 #else
     const int64_t key_poll_us = KEY_POLL_US;
 #endif
@@ -3223,9 +3224,9 @@ static void tank_task(void *arg) {
                      (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024,
                      battery_pct(), battery_port_vbat_mv(), display_port_brightness());
             { bb_state_t bs; bb_fill(&bs, false, bb_fps); blackbox_tick(now, &bs); }   /* THE BLACK BOX: the 5-min heartbeat and the edges (0.4.3) */
-#ifdef TANK_WATCH
-            if (!image_pending_verify() && display_port_board_back() && blackbox_late_restart_take()) {   /* the watch's image ran with no panel, and the watch answers now */
-                ESP_LOGW(TAG, "the watch's chips answer now, and the panel never came up: saving and restarting to bring it up");
+#if defined(TANK_WATCH) || defined(BOARD_TRIVIAPOD)
+            if (!image_pending_verify() && display_port_board_back() && blackbox_late_restart_take()) {   /* no panel at boot, and the board answers now */
+                ESP_LOGW(TAG, "the board's chips answer now, and the panel never came up: saving and restarting to bring it up");
                 progression_save(&tank);
                 { bb_state_t bs; bb_fill(&bs, false, bb_fps); blackbox_event(BB_EV_RESTART, &bs); }
                 esp_restart();
@@ -3429,7 +3430,7 @@ void app_main(void) {
 #endif
     battery_port_trim_rails();        /* the schematic's unused outputs off (docs/HANDOFF.md, the battery pass) */
     battery_port_key_init();          /* the PWR key: sleep / power-off IRQs on, the power-on press cleared */
-#ifdef TANK_WATCH
+#if defined(TANK_WATCH) || defined(BOARD_TRIVIAPOD)
     if (!display_port_panel_up() && !image_pending_verify() && !woke_from_deep_sleep() && blackbox_panel_restart_take()) {
                                                                       /* (never a fresh update's first boot: a restart before it is marked
                                                                          good rolls it back - the review of 0.4.3's watch-dark work; never a
@@ -3437,7 +3438,7 @@ void app_main(void) {
                                                                          restart did) - BB_PANEL_RESTARTS in a row at most, then the tank runs and
                                                                          the 10 s check asks again (display_port_board_back) */
         blackbox_boot_commit(true);
-        ESP_LOGW(TAG, "the watch's panel did not come up (the board not found on the I2C bus): restarting to try again");
+        ESP_LOGW(TAG, "the panel did not come up (the board not found on the I2C bus): restarting to try again");
         blackbox_crumb_phase(BB_PH_PANEL_RESTART);
         provision_mode_keep_usb();    /* (a fresh install's USB reset: the install page's Wi-Fi step still comes after the restart) */
         vTaskDelay(pdMS_TO_TICKS(50));
