@@ -118,6 +118,8 @@ static bool s_bat; static int64_t s_bat_us;       /* the battery page up, and si
 #define BATTERY_PAGE_US (30LL * 1000000)
 #define CONFIRM_TIMEOUT_US (20LL * 1000000)
 static int  s_q;                                  /* the picture's quarter turns (tank_orient): 2 = flipped, 1 / 3 = on a side */
+static bool s_use_angle;                          /* continuous bowl rotation active */
+static float s_angle_rad;
 /* Fingers land a little BELOW where the eye aims - the pad rolls onto the
  * glass under the fingertip (phones shift their hit targets down for the
  * same reason; Strato saw it on the swatch rows, 2026-09-13). Reported
@@ -127,8 +129,22 @@ static int s_bias_y = 10;
 void touch_port_set_bias(int px) { s_bias_y = px; }
 int  touch_port_bias(void) { return s_bias_y; }
 
-void touch_port_set_inverted(bool inverted) { s_q = inverted ? 2 : 0; }
-void touch_port_set_quarter(int q) { s_q = TANK_QUARTER(q); }
+void touch_port_set_inverted(bool inverted) { s_q = inverted ? 2 : 0; s_use_angle = false; }
+void touch_port_set_quarter(int q) { s_q = TANK_QUARTER(q); s_use_angle = false; }
+void touch_port_set_angle(float rad) {
+    const float pi = 3.14159265f, two_pi = 6.28318531f, half_pi = 1.57079633f;
+    const int q = ((int)floorf(rad * (2.0f / pi) + 0.5f)) & 3;
+    float diff = rad - (float)q * half_pi;
+    while (diff > pi) diff -= two_pi;
+    while (diff <= -pi) diff += two_pi;
+    s_q = TANK_QUARTER(q);
+    if (fabsf(diff) <= 0.008f) {
+        s_use_angle = false;
+    } else {
+        s_angle_rad = rad;
+        s_use_angle = true;
+    }
+}
 extern i2c_master_bus_handle_t board_i2c_bus(void);
 extern bool board_is_v2(void);
 
@@ -598,14 +614,26 @@ static void cal_point(float rx, float ry, float *tx, float *ty);
  * (edge_stretch). Until 0.4.2 the reach left the keeper's map out: a calibrated tank's scrub stopped short of the glass
  * where the keeper's map pulled the reading in (Machito on Discord 11-07: "impossible to clean ... along the right edge",
  * fine after RESET TOUCH). */
-static void view_point(float rx, float ry, bool keeper, float *tx, float *ty) {
+static void view_point_ex(float rx, float ry, bool keeper, bool allow_angle, float *tx, float *ty) {
     cal_point(rx, ry, tx, ty);
     if (keeper) touch_fit_apply(adv_touch_fit_at(s_q), tx, ty, 0);   /* (the map for this way up: advanced.h, its sittings) */
-    tank_quarter_from_upright(s_q, tx, ty);
+    if (allow_angle && s_use_angle) {
+        const float cx = (TANK_W - 1) * 0.5f, cy = (TANK_H - 1) * 0.5f;
+        const float dx = *tx - cx, dy = *ty - cy;
+        const float cs = cosf(s_angle_rad), sn = sinf(s_angle_rad);
+        *tx = cx + dx * cs + dy * sn;
+        *ty = cy - dx * sn + dy * cs;
+    } else {
+        tank_quarter_from_upright(s_q, tx, ty);
+    }
 }
-/* the panel's reach on the picture as shown: its raw extremes through view_point (the bias is live) */
+static void view_point(float rx, float ry, bool keeper, float *tx, float *ty) {
+    view_point_ex(rx, ry, keeper, true, tx, ty);
+}
+/* the panel's reach on the picture as shown: its raw extremes through view_point (the bias is live;
+   keeps quarter-turn bounds so 45-degree rotation never collapses the stroke reach box) */
 static void view_reach(bool keeper, float *x0, float *x1, float *y0, float *y1) {
-    view_point(0, 0, keeper, x0, y0); view_point(TANK_W - 1, TANK_H - 1, keeper, x1, y1);
+    view_point_ex(0, 0, keeper, false, x0, y0); view_point_ex(TANK_W - 1, TANK_H - 1, keeper, false, x1, y1);
     if (*x0 > *x1) { float k = *x0; *x0 = *x1; *x1 = k; }   /* turned: the far corner is the near one (on a side the axes trade too) */
     if (*y0 > *y1) { float k = *y0; *y0 = *y1; *y1 = k; }
 }

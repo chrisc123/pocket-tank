@@ -2489,6 +2489,29 @@ static void ob_start(void) {
     ESP_LOGI(TAG, "the octopus's picture: %s", s_ob_core1 ? "rasterized on core 1" : "on the render core (no task)");
 }
 static void ob_wait(void) { if (s_ob_owed) { const int64_t w0 = esp_timer_get_time(); xSemaphoreTake(s_ob_done, portMAX_DELAY); s_ob_owed = false; s_ob_wait_us += esp_timer_get_time() - w0; octo_perf_us[5] += (long)(esp_timer_get_time() - w0); } }
+static int s_smooth_rot = -1;
+bool tank_smooth_rot_get(void) {
+    if (s_smooth_rot < 0) {
+#ifdef BOARD_TRIVIAPOD
+        s_smooth_rot = nvs_u8("smrot", 1) ? 1 : 0;
+#else
+        s_smooth_rot = nvs_u8("smrot", 0) ? 1 : 0;
+#endif
+    }
+    return s_smooth_rot != 0;
+}
+void tank_smooth_rot_set(bool on) {
+    s_smooth_rot = on ? 1 : 0;
+    nvs_u8_put("smrot", s_smooth_rot);
+}
+#ifdef BOARD_TRIVIAPOD
+static float wrap_pi_f(float a) {
+    const float pi = 3.14159265f, two_pi = 6.28318531f;
+    while (a > pi) a -= two_pi;
+    while (a <= -pi) a += two_pi;
+    return a;
+}
+#endif
 static void tank_task(void *arg) {
     (void)arg;
     int64_t last = esp_timer_get_time(); int cur = 0;
@@ -2539,8 +2562,36 @@ static void tank_task(void *arg) {
 #else
             int sq = adv_quarter(q, imu_port_quarter());
 #endif
+#ifdef BOARD_TRIVIAPOD
+            {
+                static bool s_disp_ang_init = false;
+                static float s_disp_ang = 0.0f;
+                const float quarter_ang = wrap_pi_f((float)sq * 1.5707963268f);
+                if (!s_disp_ang_init) { s_disp_ang = quarter_ang; s_disp_ang_init = true; }
+                if (!tank_smooth_rot_get()) {
+                    s_disp_ang = quarter_ang;
+                    display_port_set_quarter(sq);     /* per-frame, so a turn lands between flushes */
+                    touch_port_set_quarter(sq);
+                } else {
+                    const bool ui_open = touch_port_page_open()
+                                      || touch_port_milestones() || touch_port_settings() || touch_port_updates()
+                                      || touch_port_shop() || touch_port_collection() || touch_port_shelf()
+                                      || touch_port_battery() || touch_port_confirm_up() || adv_up()
+                                      || setup_active() || s_loading_last;
+                    const bool snap_q = ui_open || tank.orient_lock;
+                    const float target = snap_q ? quarter_ang : imu_port_angle_rad();
+                    const float tau = snap_q ? 0.065f : 0.045f;
+                    const float err = wrap_pi_f(target - s_disp_ang);
+                    if (fabsf(err) < 0.004f) s_disp_ang = target;
+                    else s_disp_ang = wrap_pi_f(s_disp_ang + err * (1.0f - expf(-dt / tau)));
+                    display_port_set_angle(s_disp_ang);
+                    touch_port_set_angle(s_disp_ang);
+                }
+            }
+#else
             display_port_set_quarter(sq);     /* per-frame, so a turn lands between flushes */
             touch_port_set_quarter(sq);
+#endif
         }
         { static int kept_uq = -1;        /* ... and for update mode's pages after the restart: the way up, fixed if the IMU did not choose it */
 #ifdef TANK_WATCH

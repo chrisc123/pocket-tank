@@ -39,6 +39,7 @@ void display_port_set_inverted(bool inverted);
  * above; 1 and 3 only where display_port_quarters (the square's and the
  * pendant's own builds, 0.3.9.3) - elsewhere a side is ignored */
 void display_port_set_quarter(int q);
+void display_port_set_angle(float rad);
 bool display_port_quarters(void);
 /* director `turn`: try another MADCTL / gap for a side (-1 keeps one), and read them back */
 void display_port_side_tune(int madctl, int gx, int gy);

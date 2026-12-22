@@ -19,6 +19,7 @@ bool display_port_board_back(void) { return false; }
 void display_port_panel_rail_test_off(void) {}
 void display_port_set_inverted(bool inverted) { (void)inverted; }
 void display_port_set_quarter(int q) { (void)q; }
+void display_port_set_angle(float rad) { (void)rad; }
 bool display_port_quarters(void) { return false; }
 void display_port_side_tune(int madctl, int gx, int gy) { (void)madctl; (void)gx; (void)gy; }
 void display_port_side_info(int *madctl, int *gx, int *gy, bool *on) { *madctl = 0; *gx = *gy = 0; *on = false; }

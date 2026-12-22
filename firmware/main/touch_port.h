@@ -18,6 +18,7 @@ void touch_port_show_milestones(bool on);
 void touch_port_dismiss(void);    /* drop the card and the page: a flow (the birth flow) took the glass */
 void touch_port_set_inverted(bool inverted);   /* mirror coords when the screen is flipped */
 void touch_port_set_quarter(int q);            /* ... or turned a quarter at a time (tank_orient; 0.3.9.3) */
+void touch_port_set_angle(float rad);          /* ... or continuously around the circle's center (TriviaPOD) */
 /* reset confirm prompt (render_confirm_reset): opened by main.c's chord -
  * BOOT held, then a finger lands on the glass - or the director's `reset`.
  * While it is up every other gesture is swallowed; a press AND release on

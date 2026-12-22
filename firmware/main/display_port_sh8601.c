@@ -167,6 +167,8 @@ void display_port_set_inverted(bool inverted) { s_inverted = inverted; }
 #define R_MADCTL_SIDE 0x60                      /* a quarter clockwise: rows and columns exchanged */
 #define S_MADCTL_SIDE 0x00
 static volatile int s_side;                     /* wanted: the picture a quarter turn clockwise on the glass */
+static volatile bool s_use_angle;               /* arbitrary angle active (continuous bowl rotation) */
+static volatile float s_angle_rad;
 static int s_side_sent = -1;                    /* what the panel has (-1: send it, a fresh init) */
 static int s_madctl_side = -1;                  /* -1: the board's own (R_ / S_MADCTL_SIDE) */
 static int s_side_gx = -1, s_side_gy = -1;      /* the side's gap: -1 = the board's own (below) */
@@ -184,6 +186,23 @@ bool display_port_quarters(void) {
 void display_port_set_quarter(int q) {
     s_inverted = (q & 2) != 0;
     s_side = display_port_quarters() && (q & 1);
+    s_use_angle = false;
+}
+void display_port_set_angle(float rad) {
+    const float pi = 3.14159265f, two_pi = 6.28318531f, half_pi = 1.57079633f;
+    const int q = ((int)floorf(rad * (2.0f / pi) + 0.5f)) & 3;
+    float diff = rad - (float)q * half_pi;
+    while (diff > pi) diff -= two_pi;
+    while (diff <= -pi) diff += two_pi;
+    s_inverted = (q & 2) != 0;
+    s_side = display_port_quarters() && (q & 1);
+    if (!display_port_quarters() || fabsf(diff) <= 0.008f) {
+        s_use_angle = false;
+    } else {
+        s_angle_rad = rad;
+        __asm__ volatile("" ::: "memory");
+        s_use_angle = true;
+    }
 }
 static uint8_t madctl_side(void) { return s_madctl_side >= 0 ? (uint8_t)s_madctl_side : s_square ? S_MADCTL_SIDE : R_MADCTL_SIDE; }
 static void side_gap(int *gx, int *gy) {        /* the square's panel has no gap (the pendant turns in its flush, side_apply) */
@@ -855,6 +874,15 @@ static void round_send(int x0, int y0, int w, int n, const uint16_t *stripe) {
  * circle exists on the glass - each stripe sends the columns its widest row
  * spans (even, as the CO5300 wants), a fifth fewer bytes than the square. */
 static void round_flush(const uint16_t *fb) {
+    const bool use_angle = s_use_angle;
+    const float angle = s_angle_rad;
+    const bool side = s_side, inv = s_inverted;
+    const float cf = (TANK_W - 1) * 0.5f;
+    const float cs = use_angle ? cosf(angle) : 1.0f;
+    const float sn = use_angle ? sinf(angle) : 0.0f;
+    const int32_t dux = (int32_t)lrintf(cs * 65536.0f);
+    const int32_t duy = (int32_t)lrintf(sn * 65536.0f);
+    const int32_t dvx = -duy, dvy = dux;
     int cur = 0;
     const int rows = 24;
     for (int y0 = 0; y0 < R_PANEL; y0 += rows) {
@@ -868,12 +896,51 @@ static void round_flush(const uint16_t *fb) {
         int w = x1 - x0;
         stripe_take();
         uint16_t *stripe = s_stripe[cur];
-        if (s_side) {                                  /* on a side (0.3.9.3): turned here, not by the panel (side_apply) - a
+        if (use_angle) {                               /* continuous rotation in 16 px wide tiles for L1 D-cache locality */
+            for (int tx = x0; tx < x0 + w; tx += 16) {
+                const int tw = (x0 + w - tx < 16) ? (x0 + w - tx) : 16;
+                const float fx = (float)tx - cf, fy = (float)y0 - cf;
+                const int32_t u0 = (int32_t)lrintf((cf + fx * cs + fy * sn + 0.5f) * 65536.0f);
+                const int32_t v0 = (int32_t)lrintf((cf - fx * sn + fy * cs + 0.5f) * 65536.0f);
+                const int32_t u_tr = u0 + (tw - 1) * dux, v_tr = v0 + (tw - 1) * dvx;
+                const int32_t u_bl = u0 + (n - 1) * duy,  v_bl = v0 + (n - 1) * dvy;
+                const int32_t u_br = u_tr + (n - 1) * duy, v_br = v_tr + (n - 1) * dvy;
+                const bool inside =
+                    (u0 >> 16) >= 1 && (u0 >> 16) <= TANK_W - 2 &&
+                    (u_tr >> 16) >= 1 && (u_tr >> 16) <= TANK_W - 2 &&
+                    (u_bl >> 16) >= 1 && (u_bl >> 16) <= TANK_W - 2 &&
+                    (u_br >> 16) >= 1 && (u_br >> 16) <= TANK_W - 2 &&
+                    (v0 >> 16) >= 1 && (v0 >> 16) <= TANK_H - 2 &&
+                    (v_tr >> 16) >= 1 && (v_tr >> 16) <= TANK_H - 2 &&
+                    (v_bl >> 16) >= 1 && (v_bl >> 16) <= TANK_H - 2 &&
+                    (v_br >> 16) >= 1 && (v_br >> 16) <= TANK_H - 2;
+                int32_t ru = u0, rv = v0;
+                uint16_t *o_row = stripe + (tx - x0);
+                if (inside) {
+                    for (int r = 0; r < n; r++, ru += duy, rv += dvy, o_row += w) {
+                        int32_t u = ru, v = rv;
+                        for (int k = 0; k < tw; k++, u += dux, v += dvx) {
+                            uint16_t pxv = fb[(v >> 16) * TANK_W + (u >> 16)];
+                            o_row[k] = PT_FB_SWAP ? pxv : (uint16_t)((pxv << 8) | (pxv >> 8));
+                        }
+                    }
+                } else {
+                    for (int r = 0; r < n; r++, ru += duy, rv += dvy, o_row += w) {
+                        int32_t u = ru, v = rv;
+                        for (int k = 0; k < tw; k++, u += dux, v += dvx) {
+                            int sx = u >> 16, sy = v >> 16;
+                            uint16_t pxv = ((unsigned)sx < TANK_W && (unsigned)sy < TANK_H) ? fb[sy * TANK_W + sx] : 0;
+                            o_row[k] = PT_FB_SWAP ? pxv : (uint16_t)((pxv << 8) | (pxv >> 8));
+                        }
+                    }
+                }
+            }
+        } else if (side) {                             /* on a side (0.3.9.3): turned here, not by the panel (side_apply) - a
                                                           column of the stripe is a run of one frame row, read in order */
-            const int step = s_inverted ? -1 : 1;
+            const int step = inv ? -1 : 1;
             for (int px = x0; px < x0 + w; px++) {
-                const uint16_t *s = s_inverted ? fb + px * TANK_W + (TANK_W - 1 - y0)      /* the other side: the turn and the flip */
-                                               : fb + (TANK_H - 1 - px) * TANK_W + y0;      /* a quarter clockwise */
+                const uint16_t *s = inv ? fb + px * TANK_W + (TANK_W - 1 - y0)      /* the other side: the turn and the flip */
+                                        : fb + (TANK_H - 1 - px) * TANK_W + y0;      /* a quarter clockwise */
                 uint16_t *o = stripe + (px - x0);
                 for (int r = 0; r < n; r++, s += step, o += w) { uint16_t v = *s; *o = PT_FB_SWAP ? v : (uint16_t)((v << 8) | (v >> 8)); }
             }
@@ -884,7 +951,7 @@ static void round_flush(const uint16_t *fb) {
                x0 and w are even and the frame 4-aligned, so each pair is one aligned 32-bit load, a
                byte swap inside both halves, one store */
             uint32_t *o32 = (uint32_t *)o;
-            if (!s_inverted) {
+            if (!inv) {
                 const u32a_t *s = (const u32a_t *)(fb + (y0 + r) * TANK_W + x0);
                 for (int x = 0; x < w / 2; x++) { uint32_t v = s[x]; o32[x] = PT_FB_SWAP ? v : ((v & 0x00FF00FFu) << 8) | ((v >> 8) & 0x00FF00FFu); }
             } else {

@@ -205,6 +205,7 @@ void imu_port_poll(int64_t now_us) {
 
 bool imu_port_inverted(void) { return s_q == 2; }
 int  imu_port_quarter(void) { return s_q; }
+float imu_port_angle_rad(void) { return (float)s_q * 1.5707963268f; }
 void imu_port_sides(bool on) {
     s_sides = on;
     /* the side axis's sign, from the up axis: Z runs out of the glass (both boards read +1 g on Z lying face up on

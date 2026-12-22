@@ -23,6 +23,8 @@
 #include "esp_ota_ops.h"
 const char *net_port_manifest_url(void);
 bool net_port_set_manifest_url(const char *url);
+extern bool tank_smooth_rot_get(void);
+extern void tank_smooth_rot_set(bool on);
 #include "touch_port.h"
 #include "advanced.h"
 #include "battery_port.h"
@@ -665,16 +667,19 @@ static void run(tank_t *t, char *line) {
             ESP_LOGI(TAG, "imu poll: g=[%6d %6d %6d] motion %5d %s", a[0], a[1], a[2], m, imu_port_moving() ? "MOVING" : "still");
             vTaskDelay(pdMS_TO_TICKS(250));
         }
-    } else if (!strcmp(c, "turn")) {            /* on a side (0.3.9.3): turn [0-3 | madctl <hex> | gap <x> <y> | sign] */
+    } else if (!strcmp(c, "turn")) {            /* on a side (0.3.9.3): turn [0-3 | smooth on|off | madctl <hex> | gap <x> <y> | sign] */
         if (argc > 1 && argv[1][0] >= '0' && argv[1][0] <= '3' && !argv[1][1]) {
             imu_port_seed_quarter(argv[1][0] - '0');   /* as if the IMU said so: it holds lying flat, a real turn takes over */
+        } else if (argc > 1 && !strcmp(argv[1], "smooth")) {
+            if (argc > 2) tank_smooth_rot_set(!strcmp(argv[2], "on") || !strcmp(argv[2], "1"));
         } else if (argc > 2 && !strcmp(argv[1], "madctl")) display_port_side_tune((int)strtol(argv[2], NULL, 16), -1, -1);
         else if (argc > 3 && !strcmp(argv[1], "gap")) display_port_side_tune(-1, atoi(argv[2]), atoi(argv[3]));
         else if (argc > 1 && !strcmp(argv[1], "sign")) imu_port_side_sign_flip();
         else if (argc > 2 && !strcmp(argv[1], "probe")) { display_port_probe(!strcmp(argv[2], "on")); ESP_LOGI(TAG, "turn probe %s", argv[2]); }
         int m, gx, gy; bool on; display_port_side_info(&m, &gx, &gy, &on);
-        ESP_LOGI(TAG, "turn: the IMU says %d, the picture shows %d%s | sides %s, side MADCTL 0x%02x, gap %d,%d", imu_port_quarter(), t->orient_q,
-                 t->orient_lock ? " (ROTATION locked)" : "", display_port_quarters() ? "on" : "off (not this build's own board)", m, gx, gy);
+        ESP_LOGI(TAG, "turn: the IMU says %d, the picture shows %d%s | sides %s, side MADCTL 0x%02x, gap %d,%d | smooth %s | angle %+.1f deg", imu_port_quarter(), t->orient_q,
+                 t->orient_lock ? " (ROTATION locked)" : "", display_port_quarters() ? "on" : "off (not this build's own board)", m, gx, gy,
+                 tank_smooth_rot_get() ? "on" : "off", imu_port_angle_rad() * (180.0f / 3.14159265f));
     } else if (!strcmp(c, "screen")) {          /* a worn tank's way up (tank.h tank_screen_*): screen [normal|turned] */
         if (argc > 1) { tank_screen_set(t, !strcmp(argv[1], "turned")); progression_settings_changed(); }
         ESP_LOGI(TAG, "screen: %s%s", tank_screen_turned(t) ? "TURNED" : "NORMAL", TANK_WORN ? "" : " - not a worn build: never turned");

@@ -15,6 +15,7 @@ void imu_port_seed_inverted(bool inv);            /* the way up the board had be
  * any of four - the picture's quarter turns clockwise, 0..3 (tank_orient) */
 void imu_port_sides(bool on);
 int  imu_port_quarter(void);
+float imu_port_angle_rad(void);
 void imu_port_seed_quarter(int q);
 void imu_port_side_sign_flip(void);               /* director `turn sign`: the other side is the left one */
 /* handling detector (2026-09-15, for the audio port): true while the
