@@ -95,11 +95,16 @@ static bool timed_out(esp_err_t e) {
 }
 /* the PMIC asked for a register (its status, REG 00): a real read through the driver's checks, not the probe (which
    skips the bus-busy check). Not tried while a line is still held: it could only fail. 1: answered, 0: failed */
+#ifdef BOARD_TRIVIAPOD
+#define PMIC_CHECK_ADDR 0x6E
+#else
+#define PMIC_CHECK_ADDR 0x34
+#endif
 static int pmic_read(void) {
     i2c_master_dev_handle_t dev = NULL;
-    for (int i = 0; i < MAP_N; i++) if (s_map[i].h && s_map[i].addr == 0x34) dev = s_map[i].h;
+    for (int i = 0; i < MAP_N; i++) if (s_map[i].h && s_map[i].addr == PMIC_CHECK_ADDR) dev = s_map[i].h;
     if (dev) { uint8_t reg = 0x00, v = 0; return __real_i2c_master_transmit_receive(dev, &reg, 1, &v, 1, 20) == ESP_OK; }
-    return s_bus && __real_i2c_master_probe(s_bus, 0x34, 20) == ESP_OK;   /* (before the PMIC's own device is made: boot) */
+    return s_bus && __real_i2c_master_probe(s_bus, PMIC_CHECK_ADDR, 20) == ESP_OK;   /* (before the PMIC's own device is made: boot) */
 }
 
 #if I2C_GUARD_HOLDER
@@ -430,8 +435,8 @@ uint8_t  i2c_guard_last_addr(void)     { return s_last; }
 
 static const char *chip(uint8_t a) {
     switch (a) {
-    case 0x34: return "PMIC AXP2101"; case 0x38: return "touch FT3168/FT5x06"; case 0x15: return "touch CST816"; case 0x5A: return "touch CST92xx";
-    case 0x51: return "RTC PCF85063"; case 0x6A: case 0x6B: return "IMU QMI8658"; case 0x18: return "codec ES8311"; case 0x20: return "IO expander";
+    case 0x34: return "PMIC AXP2101"; case 0x6E: return "PMIC M5PM1"; case 0x38: return "touch FT3168/FT5x06"; case 0x15: return "touch CST816/CST820"; case 0x5A: return "touch CST92xx";
+    case 0x51: return "RTC PCF85063"; case 0x32: return "RTC RX8130CE"; case 0x68: case 0x69: return "IMU BMI270"; case 0x6A: case 0x6B: return "IMU QMI8658"; case 0x18: return "codec ES8311"; case 0x20: return "IO expander"; case 0x4F: return "IO expander M5IOE1";
     case 0x40: case 0x41: case 0x42: case 0x43: return "mic ADC ES7210"; case 0: return "(a device not in the map)"; default: return "?";
     }
 }

@@ -411,11 +411,20 @@ void blackbox_print(bool all) {
                      b->crumb_i2c_fails, b->crumb_i2c ? " - STOPPED INSIDE an I2C transaction" : "");
         else ESP_LOGI(TAG, "  the run before it left no breadcrumb: power was lost (a power-on, a PWR-held cut, a flat battery, a pulled cable)");
         if (b->crumb_i2c) ESP_LOGW(TAG, "  ... to the chip at 0x%02x", b->crumb_i2c);
-        if (b->flags & BB_BF_PMIC)
+        if (b->flags & BB_BF_PMIC) {
+#ifdef BOARD_TRIVIAPOD
+            const unsigned vbat_mv = (unsigned)b->pmic[8] | ((unsigned)(b->pmic[9] & 0x0F) << 8);
+            const unsigned vin_mv = (unsigned)b->pmic[10] | ((unsigned)(b->pmic[11] & 0x0F) << 8);
+            ESP_LOGI(TAG, "  M5PM1 at boot: pwr_src=%02x wake_src=%02x pwr_cfg=%02x hold=%02x lvp=%02x i2c_cfg=%02x wdt=%02x gpio_in=%02x | vbat=%u mV vin=%u mV | irq=%02x/%02x/%02x btn=%02x%s",
+                     b->pmic[0], b->pmic[1], b->pmic[2], b->pmic[3], b->pmic[4], b->pmic[5], b->pmic[6], b->pmic[7],
+                     vbat_mv, vin_mv, b->pmic[12], b->pmic[13], b->pmic[14], b->pmic[15],
+                     b->pmic_ok == (1u << BB_PMIC_N) - 1 ? "" : " (some not read)");
+#else
             ESP_LOGI(TAG, "  PMIC at boot: power-on source %02x (%s), power-off source %02x (%s) | 10=%02x 18=%02x 19=%02x 22=%02x 23=%02x 24=%02x 27=%02x | IRQ 48=%02x 49=%02x 4A=%02x | 80=%02x 90=%02x 91=%02x 41=%02x%s",
                      b->pmic[0], on, b->pmic[1], off, b->pmic[2], b->pmic[3], b->pmic[4], b->pmic[5], b->pmic[6], b->pmic[7], b->pmic[8], b->pmic[9], b->pmic[10],
                      b->pmic[11], b->pmic[12], b->pmic[13], b->pmic[14], b->pmic[15], b->pmic_ok == (1u << BB_PMIC_N) - 1 ? "" : " (some not read)");
-        else ESP_LOGI(TAG, "  PMIC at boot: not read");
+#endif
+        } else ESP_LOGI(TAG, "  PMIC at boot: not read");
         if (c.has[i]) print_beat(&c.last[i], "  its last heartbeat: ");
         else ESP_LOGI(TAG, "  its last heartbeat: none kept");
         paced(); paced();       /* (a boot is up to 6 lines) */

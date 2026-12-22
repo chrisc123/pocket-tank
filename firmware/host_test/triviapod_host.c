@@ -27,6 +27,7 @@ static int motor_waits;
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
 int64_t esp_timer_get_time(void) { return clock_us; }
 void vTaskDelay(unsigned ms) { clock_us += ms * 1000LL; if (motor_waits) motor_delay = ms; }
+void blackbox_boot_pmic(const uint8_t regs[16], uint16_t ok) { (void)regs; (void)ok; }
 int gpio_config(const gpio_config_t *c) { configured_pins |= c->pin_bit_mask; return ESP_OK; }
 int gpio_get_level(int pin) { assert(pin >= 0 && pin < 49); return keys[pin]; }
 SemaphoreHandle_t xSemaphoreCreateMutex(void) { return (void *)1; }
@@ -112,8 +113,10 @@ int main(void) {
     CHECK(chips[0x4F].reg[6] & 2); /* motor does not change the amplifier */
     CHECK(motor_peak == 0x8BFF);
     triviapod_panel_sleep(); pulse(); CHECK(motor_delay == 0);
+    CHECK(!(chips[0x4F].reg[5] & 0x80)); /* OLED rail off in sleep */
     CHECK(chips[0x4F].reg[5] & 8); /* CST820 sleeps by command with reset released */
     CHECK(triviapod_panel_reset()); pulse(); CHECK(motor_delay == 120);
+    CHECK(chips[0x4F].reg[5] & 0x80); /* OLED rail back on after wake */
     int n_haptic = notifications;
     clock_us += 200000;
     triviapod_haptic_cue(SND_FEED); CHECK(notifications == ++n_haptic && requested_ms == 45);

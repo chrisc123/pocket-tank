@@ -4,6 +4,7 @@
  * read/modify/write holds the same lock and preserves unrelated pins. */
 #include "board_triviapod.h"
 #include "battery_port.h"
+#include "blackbox.h"
 #include "sounds.h"
 #include "board_pins.h"
 #include "driver/gpio.h"
@@ -27,7 +28,7 @@ static SemaphoreHandle_t s_lock;
 static TaskHandle_t s_motor;
 static portMUX_TYPE s_haptic_lock = portMUX_INITIALIZER_UNLOCKED;
 static int64_t s_haptic_at;
-static bool s_pm_ready, s_io_ready, s_touch_ready, s_keys_ready, s_motor_enabled, s_power_irq_seen;
+static bool s_pm_ready, s_io_ready, s_touch_ready, s_keys_ready, s_pmic_logged, s_motor_enabled, s_power_irq_seen;
 static bool s_key_armed, s_key_down, s_key_candidate, s_key_long;
 static int64_t s_key_changed, s_key_at;
 static unsigned s_clicks, s_click_credits;
@@ -140,6 +141,8 @@ void triviapod_panel_sleep(void) {
     if (!s_io_ready) return;
     triviapod_motor_stop();
     triviapod_touch_sleep();
+    /* Power down the OLED rail in sleep while leaving touch reset released. */
+    (void)io_level(IO_OLED, 0);
 }
 bool triviapod_touch_init(void) {
     s_touch_ready = s_io_ready && write_reg(s_tp, 0xFE, 1, 1);
@@ -173,6 +176,16 @@ bool triviapod_init(i2c_master_bus_handle_t bus) {
     if (!s_io && !add_device(bus, 0x4F, 100000, &s_io)) return false;
     if (!s_tp && !add_device(bus, 0x15, 400000, &s_tp)) return false;
     if (!s_pm_ready) {
+        if (!s_pmic_logged) {
+            static const uint8_t k_pm_regs[BB_PMIC_N] = {
+                0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x12,
+                0x22, 0x23, 0x24, 0x25, 0x40, 0x41, 0x42, 0x48
+            };
+            uint8_t regs[BB_PMIC_N] = { 0 }; uint16_t ok = 0;
+            for (int i = 0; i < BB_PMIC_N; i++) if (read_reg(s_pm, k_pm_regs[i], &regs[i], 1)) ok |= (uint16_t)(1u << i);
+            blackbox_boot_pmic(regs, ok);
+            s_pmic_logged = ok != 0;
+        }
         if (!write_reg(s_pm, 0x09, 0, 1) || !write_reg(s_pm, 0x0A, 0, 1) ||
             !pm_bits(0x16, 0xF0, 0) || !pm_bits(0x13, 8, 0) || !pm_bits(0x11, 8, 0) ||
             !pm_bits(0x10, 12, 8) || !pm_bits(0x06, 8, 0) || !pm_bits(0x49, 0x7F, 0x39) ||

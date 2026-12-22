@@ -22,11 +22,11 @@
 #include <sys/time.h>
 #include <time.h>
 
-#ifdef TANK_TAB5_HW
-/* THE TAB5 (0.4.4): its clock chip is an RX8130CE at 0x32 (common/rtc_judge.h has its registers). The same judge, the same
+#if defined(TANK_TAB5_HW) || defined(BOARD_TRIVIAPOD)
+/* THE TAB5 / TRIVIAPOD (0.4.4 / 0.4.5.2): Epson RX8130CE clock chip at 0x32 (common/rtc_judge.h has its registers). The same judge, the same
    STOPPED / UNKNOWN rules and the same callers in main.c as the pocket boards' PCF85063; only the registers differ. The
    chip runs on the board's standby supply whenever USB or the battery is there (VDD_STBY on the schematic, alive with the
-   board off), and on its 70 mF supercap through a power cut - once rtc_rx_setup has switched the supercap in */
+   board off), and on its backup cap/battery through a power cut - once rtc_rx_setup has switched backup charging in */
 #define PCF85063_ADDR 0x32     /* (the chip's address: the name kept so the code below reads the same for both chips) */
 #define REG_SECONDS   0x10     /* sec, min, hour, WEEK, day, month, year (BCD; the week one bit a day) */
 #else
@@ -39,7 +39,7 @@ static bool s_stopped;                                /* the chip answered but h
 static bool s_unread;                                 /* the chip did not answer the read at this boot: its time unknown, never written over */
 static bool s_mode12;                                 /* (0.4.4) the chip was in 12-hour mode at this boot (rtc_judge.h RTCJ_CTL1_12H) */
 
-#ifdef TANK_TAB5_HW
+#if defined(TANK_TAB5_HW) || defined(BOARD_TRIVIAPOD)
 /* the chip's own steps are common/rtc_judge.h's (rtcj_rx_*), so the sim runs them against a pretend chip */
 static bool rx_rd(void *ctx, uint8_t reg, uint8_t *v, int n) { (void)ctx; return i2c_master_transmit_receive(s_dev, &reg, 1, v, (size_t)n, 100) == ESP_OK; }
 static bool rx_wr(void *ctx, uint8_t reg, const uint8_t *v, int n) {
@@ -68,7 +68,7 @@ static bool rtc_read_raw(void *ctx, uint8_t b[7]) {  /* (rtc_judge.h's reader: t
 }
 #endif
 static void rtc_read_pause(void) { esp_rom_delay_us(5000); }
-#if !defined(TANK_TAB5_HW) && !defined(TANK_P4)
+#if !defined(TANK_TAB5_HW) && !defined(BOARD_TRIVIAPOD) && !defined(TANK_P4)
 static bool pcf_rd(void *ctx, uint8_t reg, uint8_t *v, int n) { (void)ctx; return i2c_master_transmit_receive(s_dev, &reg, 1, v, (size_t)n, 100) == ESP_OK; }
 static bool pcf_wr(void *ctx, uint8_t reg, const uint8_t *v, int n) {
     (void)ctx; uint8_t w[8];
@@ -78,7 +78,7 @@ static bool pcf_wr(void *ctx, uint8_t reg, const uint8_t *v, int n) {
 }
 #endif
 static bool rtc_write(const struct tm *t) {
-#ifdef TANK_TAB5_HW
+#if defined(TANK_TAB5_HW) || defined(BOARD_TRIVIAPOD)
     return rtcj_rx_set(&s_rxb, t->tm_year + 1900, t->tm_mon + 1, t->tm_mday, t->tm_hour, t->tm_min, t->tm_sec, t->tm_wday);
 #else
     uint8_t w[8] = { REG_SECONDS, bin2bcd(t->tm_sec), bin2bcd(t->tm_min), bin2bcd(t->tm_hour),
@@ -109,7 +109,7 @@ bool rtc_port_init(i2c_master_bus_handle_t bus) {
         return false;
     }
     if (!bus || i2c_master_bus_add_device(bus, &cfg, &s_dev) != ESP_OK) { ESP_LOGW(TAG, "no RTC"); return false; }
-#ifndef TANK_TAB5_HW   /* (int-044 merge fix) the PCF85063's Control_1 only: the Tab5's RX8130 counts from 0x10 */
+#if !defined(TANK_TAB5_HW) && !defined(BOARD_TRIVIAPOD)   /* (int-044 merge fix) the PCF85063's Control_1 only: the RX8130 counts from 0x10 */
     {   /* (0.4.4) a chip left in 12-HOUR mode misreads by 8 or 12 hours (rtc_judge.h RTCJ_CTL1_12H): back to 24-hour, and its
            time is taken as lost - the internet (or the save, the stretch owed) sets it, and the store writes it back right */
 #if !defined(TANK_P4)   /* (the boards with this chip: the 1.8, the watch, the square, the plain 1.75 / 1.75-B - the round image; the 1.75C has
@@ -159,7 +159,7 @@ bool rtc_port_init(i2c_master_bus_handle_t bus) {
        no longer sets the clock, and one read with the stop flag up no longer has the save's stamp written over the chip */
     int64_t u = 0; int reads = 0;
     const int r = rtcj_boot(rtc_read_raw, NULL, rtc_read_pause, &u, &reads);
-#ifdef TANK_TAB5_HW
+#if defined(TANK_TAB5_HW) || defined(BOARD_TRIVIAPOD)
     if (reads > 0) rtc_rx_setup();                      /* (a chip that answered: its supercap and its interrupts, whatever its time) */
 #endif
     if (r == RTCJ_UNKNOWN) {
@@ -196,7 +196,7 @@ bool rtc_port_store(void) {
     return false;
 }
 bool rtc_port_wake_in(int minutes) {
-#ifdef TANK_TAB5_HW
+#if defined(TANK_TAB5_HW) || defined(BOARD_TRIVIAPOD)
     if (!s_dev) return false;
     int64_t at = 0;
     const bool ok = rtcj_rx_alarm(&s_rxb, minutes, &at);
